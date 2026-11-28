@@ -1,1 +1,273 @@
 
+
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101c2d">
+<title>Helmonder Weather</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;padding:18px;
+  background:linear-gradient(160deg,#101c2d,#08111e);
+  color:#f1f5f9;font-family:Arial,sans-serif;
+  min-height:100vh
+}
+main{max-width:650px;margin:auto}
+header{text-align:center;margin-bottom:22px}
+h1{font-size:27px;margin:12px 0 5px}
+h2{font-size:19px}
+.subtitle{color:#8acbff;font-size:14px}
+.card{
+  background:#1b2c42;border:1px solid #30445e;
+  border-radius:20px;padding:18px;margin:12px 0
+}
+.hero{text-align:center;padding:25px}
+.temperature{font-size:76px;font-weight:bold}
+.weather-icon{font-size:60px}
+.muted{color:#a7bbd0;font-size:13px}
+.grid{
+  display:grid;grid-template-columns:1fr 1fr;
+  gap:10px
+}
+.metric{
+  background:#17263a;border-radius:14px;padding:14px
+}
+.metric strong{display:block;font-size:22px;margin-top:8px}
+.hours{display:flex;overflow-x:auto;gap:8px}
+.hour{
+  min-width:78px;text-align:center;padding:13px 8px;
+  background:#17263a;border-radius:13px
+}
+.day{
+  display:grid;grid-template-columns:1fr 35px 1fr 65px;
+  align-items:center;gap:7px;
+  padding:13px 0;border-bottom:1px solid #30445e
+}
+button,select{
+  background:#27496b;color:white;border:0;
+  padding:12px 16px;border-radius:12px;font-size:15px
+}
+button{cursor:pointer;width:100%;margin-top:12px}
+button:disabled{opacity:.5}
+select{margin-top:15px}
+.rain{color:#7acbff}
+footer{text-align:center;color:#8da5bd;font-size:12px;padding:20px}
+a{color:#8acbff}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div style="font-size:42px">🌦️</div>
+  <h1>Helmonder Weather</h1>
+  <div class="subtitle">Jouw stad. Jouw weer.</div>
+  <select id="language" onchange="changeLanguage(this.value)">
+    <option value="pl">🇵🇱 Polski</option>
+    <option value="nl">🇳🇱 Nederlands</option>
+    <option value="en">🇬🇧 English</option>
+  </select>
+</header>
+
+<section class="card hero">
+  <div>📍 Helmond Centrum</div>
+  <div id="weatherIcon" class="weather-icon">🌡️</div>
+  <div id="temperature" class="temperature">--°</div>
+  <div id="condition"></div>
+  <p id="feels" class="muted"></p>
+</section>
+
+<section class="card grid" id="metrics"></section>
+
+<section class="card">
+  <h2 id="hourTitle">Najbliższe 24 godziny</h2>
+  <div id="hours" class="hours"></div>
+</section>
+
+<section class="card">
+  <h2 id="dayTitle">Prognoza na 7 dni</h2>
+  <div id="days"></div>
+</section>
+
+<button id="refresh" onclick="loadWeather()">↻ Odśwież pogodę</button>
+<p id="status" class="muted" role="status"></p>
+
+<footer>
+  Helmonder Weather v0.1<br><br>
+  Weather data: <a href="https://open-meteo.com/">Open-Meteo</a>
+</footer>
+</main>
+
+<script>
+const translations={
+ pl:{
+  feels:"Odczuwalna",wind:"Wiatr",humidity:"Wilgotność",
+  pressure:"Ciśnienie",rain:"Opady",hours:"Najbliższe 24 godziny",
+  days:"Prognoza na 7 dni",refresh:"Odśwież pogodę",
+  loading:"Pobieranie danych...",error:"Nie udało się pobrać danych.",
+  updated:"Dane na godzinę",locale:"pl-PL",
+  weather:["Bezchmurnie","Częściowe zachmurzenie","Pochmurno",
+  "Mgła","Mżawka","Deszcz","Śnieg","Przelotne opady","Burza"],
+  directions:["N","NE","E","SE","S","SW","W","NW"]
+ },
+ nl:{
+  feels:"Gevoelstemperatuur",wind:"Wind",humidity:"Luchtvochtigheid",
+  pressure:"Luchtdruk",rain:"Neerslag",hours:"Komende 24 uur",
+  days:"7-daagse voorspelling",refresh:"Weer vernieuwen",
+  loading:"Gegevens ophalen...",error:"Weergegevens niet beschikbaar.",
+  updated:"Gegevens geldig om",locale:"nl-NL",
+  weather:["Helder","Halfbewolkt","Bewolkt",
+  "Mist","Motregen","Regen","Sneeuw","Buien","Onweer"],
+  directions:["N","NO","O","ZO","Z","ZW","W","NW"]
+ },
+ en:{
+  feels:"Feels like",wind:"Wind",humidity:"Humidity",
+  pressure:"Pressure",rain:"Precipitation",hours:"Next 24 hours",
+  days:"7-day forecast",refresh:"Refresh weather",
+  loading:"Loading weather...",error:"Weather data unavailable.",
+  updated:"Data valid at",locale:"en-GB",
+  weather:["Clear","Partly cloudy","Cloudy","Fog",
+  "Drizzle","Rain","Snow","Showers","Thunderstorm"],
+  directions:["N","NE","E","SE","S","SW","W","NW"]
+ }
+};
+
+let lang="pl";
+try{lang=localStorage.getItem("language")||"pl"}catch(e){}
+if(!translations[lang])lang="pl";
+let data=null;
+let loading=false;
+const el=id=>document.getElementById(id);
+el("language").value=lang;
+
+function weatherType(code){
+ if(code===null||code===undefined)return -1;
+ if(code===0)return 0;
+ if(code<=2)return 1;
+ if(code===3)return 2;
+ if(code<=48)return 3;
+ if(code<=57)return 4;
+ if(code<=67)return 5;
+ if(code<=77)return 6;
+ if(code<=82)return 7;
+ if(code<=86)return 6;
+ return 8;
+}
+
+const icons=["☀️","🌤️","☁️","🌫️","🌦️","🌧️","🌨️","🌦️","⛈️"];
+function icon(code,night=false){
+ const n=weatherType(code);
+ return n===0&&night?"🌙":icons[n]||"—";
+}
+
+function value(n,unit="",digits=0){
+ return typeof n==="number"?n.toLocaleString(translations[lang].locale,
+ {maximumFractionDigits:digits})+unit:"—";
+}
+
+function time(timestamp){
+ return new Date(timestamp*1000).toLocaleTimeString(
+ translations[lang].locale,{
+ hour:"2-digit",minute:"2-digit",hour12:false,
+ timeZone:"Europe/Amsterdam"});
+}
+
+function changeLanguage(l){
+ lang=l;
+ document.documentElement.lang=l;
+ try{localStorage.setItem("language",l)}catch(e){}
+ render();
+}
+
+function render(){
+ const t=translations[lang];
+ document.documentElement.lang=lang;
+ el("hourTitle").textContent=t.hours;
+ el("dayTitle").textContent=t.days;
+ el("refresh").textContent="↻ "+t.refresh;
+ if(!data)return;
+ const c=data.current;
+ el("temperature").textContent=value(c.temperature_2m,"°",1);
+ el("weatherIcon").textContent=icon(c.weather_code,c.is_day===0);
+ el("condition").textContent=t.weather[weatherType(c.weather_code)]||"—";
+ el("feels").textContent=t.feels+" "+value(c.apparent_temperature,"°C",1);
+
+ const direction=typeof c.wind_direction_10m==="number"?
+ t.directions[Math.round(c.wind_direction_10m/45)%8]:"";
+
+ const metrics=[
+ ["💨 "+t.wind,value(c.wind_speed_10m," km/h")+" "+direction],
+ ["💧 "+t.humidity,value(c.relative_humidity_2m,"%")],
+ ["🌡️ "+t.pressure,value(c.pressure_msl," hPa")],
+ ["🌧️ "+t.rain,value(c.precipitation," mm",1)]
+ ];
+
+ el("metrics").innerHTML=metrics.map(m=>
+ `<div class="metric"><div class="muted">${m[0]}</div>
+ <strong>${m[1]}</strong></div>`).join("");
+
+ const h=data.hourly;
+ const indices=h.time.map((x,i)=>i)
+ .filter(i=>h.time[i]>c.time).slice(0,24);
+
+ el("hours").innerHTML=indices.map(i=>
+ `<div class="hour">
+ <div class="muted">${time(h.time[i])}</div>
+ <p style="font-size:25px">${icon(h.weather_code[i],h.is_day[i]===0)}</p>
+ <strong>${value(h.temperature_2m[i],"°")}</strong>
+ <p class="rain">💧 ${value(h.precipitation_probability[i],"%")}</p>
+ </div>`).join("");
+
+ const d=data.daily;
+ el("days").innerHTML=d.time.map((x,i)=>{
+ const day=new Date(x*1000).toLocaleDateString(t.locale,
+ {weekday:"short",day:"numeric",month:"numeric",timeZone:"Europe/Amsterdam"});
+ return `<div class="day">
+ <span>${day}</span><span>${icon(d.weather_code[i])}</span>
+ <strong>${value(d.temperature_2m_min[i],"°")} / ${value(d.temperature_2m_max[i],"°")}</strong>
+ <span class="rain">${value(d.precipitation_probability_max[i],"%")}</span>
+ </div>`;
+ }).join("");
+
+ el("status").textContent=t.updated+" "+time(c.time);
+}
+
+async function loadWeather(){
+ if(loading)return;
+ loading=true;
+ el("refresh").disabled=true;
+ el("status").textContent=translations[lang].loading;
+
+ const params=new URLSearchParams({
+ latitude:"51.479",
+ longitude:"5.657",
+ current:"temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m",
+ hourly:"temperature_2m,precipitation_probability,weather_code,is_day",
+ daily:"weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+ timezone:"Europe/Amsterdam",
+ timeformat:"unixtime",
+ forecast_days:"7"
+ });
+
+ try{
+ const response=await fetch("https://api.open-meteo.com/v1/forecast?"+params);
+ if(!response.ok)throw new Error("HTTP error");
+ const result=await response.json();
+ if(!result.current||!result.hourly||!result.daily)throw new Error("Invalid data");
+ data=result;
+ render();
+ }catch(e){
+ el("status").textContent=translations[lang].error;
+ }finally{
+ loading=false;
+ el("refresh").disabled=false;
+ }
+}
+render();
+loadWeather();
+setInterval(loadWeather,600000);
+</script>
+</body>
+</html>
